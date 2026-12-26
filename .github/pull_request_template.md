@@ -1,4 +1,6 @@
-- AB# Story Link
-- Acceptance Criteria summary
-- Test evidence
-- Risk and rollback notes
+
+## Required PR Checklist
+- **AB# Story Link:** AB#
+- **Acceptance Criteria Summary:**
+- **Test Evidence:**
+- **Risk and Rollback Notes:**
