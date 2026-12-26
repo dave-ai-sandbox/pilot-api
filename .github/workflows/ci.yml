@@ -47,7 +47,7 @@ jobs:
         with:
           global-json-file: global.json
           cache: true
-          cache-dependency-path: **/packages.lock.json
+          cache-dependency-path: "**/packages.lock.json"
       - run: dotnet restore --locked-mode
       - run: dotnet format --verify-no-changes --no-restore
       - run: dotnet build -c Release --no-restore -warnaserror
