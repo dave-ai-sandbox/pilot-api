@@ -1,0 +1,79 @@
+name: ci
+on:
+  pull_request:
+  merge_group:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  # Cancel stale PR runs to save minutes, but never cancel merge_group checks
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  pr-compliance:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Verify AB# link and plan file
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+          HAS_TRIVIAL_LABEL: ${{ contains(github.event.pull_request.labels.*.name, 'trivial-fix') }}
+        run: |
+          echo "$PR_BODY" | grep -Eq 'AB#[0-9]+' || { echo "Missing AB# story link"; exit 1; }
+          if [ "$HAS_TRIVIAL_LABEL" != "true" ]; then
+            ID=$(echo "$PR_BODY" | grep -Eo 'AB#[0-9]+' | head -n1 | tr -d 'AB#')
+            [ -f "docs/plans/${ID}.md" ] || { echo "Missing docs/plans/${ID}.md"; exit 1; }
+          fi
+
+  build-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+          cache: true
+      - run: dotnet restore --locked-mode
+      - run: dotnet format --verify-no-changes --no-restore
+      - run: dotnet build -c Release --no-restore -warnaserror
+      - run: dotnet test -c Release --no-build
+
+  dependency-review:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/dependency-review-action@v5
+        with:
+          fail-on-severity: high
+
+  gate:
+    if: always()
+    needs: [pr-compliance, build-test, dependency-review]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Fail unless all required jobs passed
+        env:
+          COMPLIANCE: ${{ needs.pr-compliance.result }}
+          BUILD: ${{ needs.build-test.result }}
+          DEPS: ${{ needs.dependency-review.result }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          [ "$BUILD" = "success" ] || exit 1
+          if [ "$EVENT" = "merge_group" ]; then
+            exit 0
+          fi
+          [ "$COMPLIANCE" = "success" ] && [ "$DEPS" = "success" ]
