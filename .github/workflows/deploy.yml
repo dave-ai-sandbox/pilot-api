@@ -1,0 +1,86 @@
+name: deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      deploy_prod:
+        description: "Promote to prod after dev?"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-artifact:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+          cache: true
+          cache-dependency-path: '**/packages.lock.json'
+
+      - name: Restore (locked mode)
+        run: dotnet restore --locked-mode
+
+      - name: Publish Minimal API
+        run: dotnet publish SandboxApi/SandboxApi.csproj -c Release --no-restore -o ./publish
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: pilot-api-drop
+          path: ./publish
+          retention-days: 7
+
+  deploy-dev:
+    needs: build-artifact
+    runs-on: ubuntu-latest
+    environment:
+      name: dev
+      url: https://dev.pilot-api.example.com
+    steps:
+      - name: Download build artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: pilot-api-drop
+          path: ./publish
+
+      - name: Deploy to dev (simulation)
+        run: |
+          echo "Deploying commit ${{ github.sha }} to DEV environment..."
+          ls -la ./publish
+          # Replace this block with your real deploy step (e.g., Azure Web App Deploy)
+          echo "DEV deployment complete."
+
+  deploy-prod:
+    needs: deploy-dev
+    if: ${{ github.event_name == 'push' || inputs.deploy_prod == true }}
+    runs-on: ubuntu-latest
+    environment:
+      name: prod
+      url: https://pilot-api.example.com
+    steps:
+      - name: Download build artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: pilot-api-drop
+          path: ./publish
+
+      - name: Deploy to prod (simulation)
+        run: |
+          echo "Promoting commit ${{ github.sha }} to PROD environment..."
+          ls -la ./publish
+          # Replace this block with your real deploy step (e.g., Azure Web App Deploy)
+          echo "PROD deployment complete."
